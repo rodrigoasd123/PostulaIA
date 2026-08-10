@@ -6,7 +6,7 @@ Agente Inteligente desarrollado en Python que analiza bases de postulación y co
 
 ```text
 PostulaIA/
-├── backend/                  → Agente, RAG (LangChain + FAISS), parser pdfplumber y SQLite
+├── backend/                  → Agente, RAG (LangChain + FAISS), lectura normal/OCR y SQLite
 │   ├── agent.py
 │   ├── analyzer.py
 │   ├── history.py
@@ -44,11 +44,25 @@ python -m streamlit run frontend/streamlit_postulacion.py
 
 La aplicación abrirá automáticamente en `http://localhost:8501`.
 
+## Lectura de documentos
+
+En la barra lateral puedes elegir el método antes de cargar el PDF:
+
+- **Normal:** recomendado para PDFs digitales con texto seleccionable. Usa `pdfplumber` y conserva la extracción de tablas.
+- **OCR:** recomendado para PDFs escaneados o creados a partir de fotografías. Renderiza cada página y reconoce el texto localmente con RapidOCR; no requiere API key y puede tardar más.
+
+Los dos métodos entregan texto numerado por página al mismo agente. LangChain, FAISS, Gemini, Ollama y las citas funcionan igual después de la lectura.
+
+Para probar el modo OCR usa `data/convocatoria_administrativo_escaneada_ocr.pdf`. Sus páginas son imágenes y no contienen una capa de texto extraíble.
+
 ## Configuración de Inteligencia Artificial (Modo Híbrido)
 
-1. **Modo Google Gemini 1.5 Flash (LangChain + FAISS):**
-   - Configura tu clave en el archivo `.env` local: `GEMINI_API_KEY=tu_clave_aqui`.
-   - El agente detectará la clave de forma transparente sin mostrar casillas en la interfaz del usuario final.
+1. **Modo Google Gemini gratuito (LangChain + FAISS):**
+   - Cada usuario puede pegar su propia clave gratuita en el campo protegido de la barra lateral. La aplicación no la guarda en archivos.
+   - Para uso personal también puedes copiar `.env.example` como `.env` y colocar `GEMINI_API_KEY=tu_clave_aqui`; `.env` está excluido de Git.
+   - El modelo de respuestas es `gemini-3.5-flash-lite` y los embeddings usan `gemini-embedding-001`, ambos disponibles en el nivel gratuito.
+   - El programa solo permite los modelos Flash-Lite gratuitos indicados en `backend/rag_engine.py`; no usa modelos Pro.
+   - No publiques ni compartas una API key personal: cada usuario debe utilizar la suya.
 
 2. **Modo Ollama Local (Llama 3.2):**
    - Ejecuta `ollama pull llama3.2:3b` y `ollama serve`.
@@ -56,9 +70,10 @@ La aplicación abrirá automáticamente en `http://localhost:8501`.
 
 3. **Modo Léxico Local (Sin Costo / Offline):**
    - Funciona de forma predeterminada sin necesidad de conexión a internet mediante análisis léxico TF-IDF con solapamiento y citas por página.
+   - Por eso cualquier persona puede descargar y probar PostulaIA incluso sin una cuenta de Gemini.
 
 ## Pruebas Unitarias
 
 ```powershell
-python -m pytest -q tests/test_postulacion_agent.py
+python -m pytest -q
 ```

@@ -407,6 +407,14 @@ def history() -> QueryHistory:
     return QueryHistory()
 
 
+@st.cache_data(show_spinner=False)
+def load_pdf(data: bytes, reading_mode: str):
+    return read_pdf(data, mode=reading_mode)
+
+
+configured_gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+
 # --- BARRA LATERAL ---
 with st.sidebar:
     st.markdown(
@@ -415,13 +423,38 @@ with st.sidebar:
     )
     
     st.markdown('<div class="side-section-title">Documento a Analizar</div>', unsafe_allow_html=True)
+    reading_method = st.radio(
+        "Método de lectura",
+        ("Normal", "OCR"),
+        horizontal=True,
+        help="Normal extrae el texto digital. OCR reconoce el texto visible de documentos escaneados o fotografiados.",
+    )
+    if reading_method == "OCR":
+        st.caption("🔎 Para escaneos o fotos. Se procesa localmente y puede tardar más.")
+    else:
+        st.caption("⚡ Recomendado para PDFs con texto seleccionable.")
     uploaded = st.file_uploader("Carga una convocatoria en PDF", type=["pdf"], label_visibility="collapsed")
-    
+
+    st.markdown('<div class="side-section-title">Inteligencia Artificial</div>', unsafe_allow_html=True)
+    session_gemini_key = st.text_input(
+        "API key gratuita de Gemini (opcional)",
+        type="password",
+        placeholder="Pega aquí tu clave de Google AI Studio",
+        help="La clave introducida se conserva únicamente durante esta sesión y PostulaIA no la escribe en archivos.",
+    ).strip()
+    gemini_key = session_gemini_key or configured_gemini_key
+
     use_ollama = st.toggle("Modo Offline (Ollama Local)", value=False)
     
     # Estado del agente inteligente
     if not use_ollama:
-        st.markdown('<div class="status-badge">🟢 Agente Inteligente Listo</div>', unsafe_allow_html=True)
+        if gemini_key:
+            st.markdown('<div class="status-badge">🟢 Gemini gratuito listo</div>', unsafe_allow_html=True)
+            key_source = "clave de esta sesión" if session_gemini_key else "clave local privada"
+            st.caption(f"gemini-3.5-flash-lite · {key_source}")
+        else:
+            st.markdown('<div class="status-badge">🟢 Modo local listo</div>', unsafe_allow_html=True)
+            st.caption("Funciona sin API key. Añade una clave gratuita para activar Gemini.")
     else:
         st.markdown('<div class="status-badge" style="color:#60a5fa!important;border-color:#3b82f6;">🦙 Modo Local Activo</div>', unsafe_allow_html=True)
 
@@ -436,7 +469,7 @@ with st.sidebar:
         st.markdown(f'<div class="prompt-chip">💬 {suggestion}</div>', unsafe_allow_html=True)
     
     st.divider()
-    st.caption("🔒 El documento se procesa en memoria local con máxima privacidad.")
+    st.caption("🔒 La extracción y el OCR se ejecutan localmente. Si Gemini está activo, el texto necesario se envía a su API para generar respuestas.")
 
 
 # --- VISTA PRINCIPAL SIN ARCHIVO CARGADO ---
@@ -450,6 +483,7 @@ if not uploaded:
           <div class="hero-features">
             <span>RAG Semántico Avanzado</span>
             <span>Extracción de Tablas pdfplumber</span>
+            <span>OCR local para escaneos</span>
             <span>Evidencia citada por página</span>
           </div>
         </section>
@@ -492,10 +526,13 @@ if not uploaded:
 
 # --- PROCESAMIENTO DEL DOCUMENTO ---
 data = uploaded.getvalue()
-document_key = hashlib.sha256(data).hexdigest()
+reading_mode = "ocr" if reading_method == "OCR" else "normal"
+document_key = hashlib.sha256(data + reading_mode.encode("utf-8")).hexdigest()
 
 try:
-    pages = read_pdf(data)
+    spinner_text = "Reconociendo texto con OCR local..." if reading_mode == "ocr" else "Extrayendo texto del PDF..."
+    with st.spinner(spinner_text):
+        pages = load_pdf(data, reading_mode)
 except PdfReadError as exc:
     st.error(str(exc))
     st.stop()
@@ -504,17 +541,17 @@ if st.session_state.get("document_key") != document_key:
     st.session_state.document_key = document_key
     st.session_state.messages = []
 
-# Cargar API Key desde .env de forma transparente
-gemini_key = os.getenv("GEMINI_API_KEY", "")
+# Usa primero la clave introducida en la sesión y, si no existe, la clave local de .env.
 agent = ApplicationAgent(pages, use_ollama=use_ollama, gemini_api_key=gemini_key)
 analysis = agent.analysis
 
 # --- ENCABEZADO Y DASHBOARD DE MÉTRICAS ---
-st.markdown('<div style="color:#2563eb; font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:0.1em;">✓ Documento Procesado Exitosamente</div>', unsafe_allow_html=True)
+processed_label = "OCR local" if reading_mode == "ocr" else "lectura normal"
+st.markdown(f'<div style="color:#2563eb; font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:0.1em;">✓ Documento procesado exitosamente · {processed_label}</div>', unsafe_allow_html=True)
 st.title(analysis.title)
 
 st.markdown(
-    '<div class="privacy-banner">🛡️ <div><strong>Análisis Privado y Verificado</strong><br>El documento ha sido analizado localmente. Las respuestas del agente citan siempre la evidencia del documento original.</div></div>',
+    '<div class="privacy-banner">🛡️ <div><strong>Análisis Privado y Verificado</strong><br>La extracción se realiza localmente. Si Gemini está activo, solo se envía el texto necesario para responder y siempre se cita la evidencia original.</div></div>',
     unsafe_allow_html=True
 )
 
